@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Instagram Ad Creator</title>
+    <style>
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; max-width: 800px; margin: auto; padding: 20px; background-color: #f4f7f6; }
+        h1 { color: #333; }
+        form > div { margin-bottom: 20px; background: white; padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        label { display: block; margin-bottom: 8px; font-weight: 600; color: #555; }
+        input, select, textarea { width: 100%; padding: 10px; border-radius: 4px; border: 1px solid #ccc; box-sizing: border-box; }
+        button { width: 100%; padding: 12px 15px; cursor: pointer; background-color: #007bff; color: white; border: none; border-radius: 4px; font-size: 16px; font-weight: 600; }
+        button:disabled { background-color: #aaa; }
+        #status { margin-top: 20px; padding: 15px; border: 1px solid #ddd; border-radius: 8px; background-color: #e9ecef; }
+        #result { margin-top: 20px; }
+        #result video { max-width: 100%; border-radius: 8px; }
+        #result a { display: inline-block; margin-top: 10px; padding: 10px 15px; background: #28a745; color: white; text-decoration: none; border-radius: 4px; }
+    </style>
+</head>
+<body>
+    <h1>AI Instagram Ad Creator</h1>
+    <form id="adForm">
+        <div>
+            <label for="ad_format">1. Choose Ad Format</label>
+            <select name="ad_format" id="ad_format" required>
+                <!-- <option value="Reel / Story (9:16 Video)">Reel / Story (9:16 Video)</option> -->
+                <option value="1:1">Carousel Post (1:1 Square Images) - (Generates Video)</option>
+                <option value="4:5">Carousel Post (4:5 Portrait Images) - (Generates Video)</option>
+            </select>
+        </div>
+        <div>
+            <label for="prompt">2. Describe your product</label>
+            <textarea name="prompt" id="prompt" rows="4" required placeholder="e.g., A premium, ethically sourced coffee blend for home baristas..."></textarea>
+        </div>
+        <div>
+            <label for="tagline">3. Tagline (Optional)</label>
+            <input type="text" name="tagline" id="tagline" placeholder="e.g., Wake up to perfection.">
+        </div>
+        <div>
+            <label for="logo_file">4. Upload Logo (Required)</label>
+            <input type="file" name="logo_file" id="logo_file" required>
+        </div>
+        <div>
+            <label for="product_files">5. Upload Product Photos</label>
+            <input type="file" name="product_files" id="product_files" multiple>
+        </div>
+        <button type="submit" id="submitBtn">🚀 Create My Instagram Ad</button>
+    </form>
+
+    <div id="status" style="display:none;"></div>
+    <div id="result"></div>
+
+    <script>
+        const adForm = document.getElementById('adForm');
+        const statusDiv = document.getElementById('status');
+        const resultDiv = document.getElementById('result');
+        const submitBtn = document.getElementById('submitBtn');
+
+        adForm.addEventListener('submit', async function(event) {
+            event.preventDefault();
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Generating...';
+
+            const formData = new FormData(adForm);
+            statusDiv.style.display = 'block';
+            statusDiv.textContent = 'Uploading files and starting job...';
+            resultDiv.innerHTML = '';
+
+            try {
+                const startResponse = await fetch('/generate-ad', {
+                    method: 'POST',
+                    body: formData,
+                });
+
+                if (!startResponse.ok) {
+                    const errorData = await startResponse.json();
+                    throw new Error(`Error starting job: ${errorData.error || startResponse.statusText}`);
+                }
+
+                const startData = await startResponse.json();
+                pollForStatus(startData.task_id);
+
+            } catch (error) {
+                statusDiv.textContent = `Error: ${error.message}`;
+                submitBtn.disabled = false;
+                submitBtn.textContent = '🚀 Create My Instagram Ad';
+            }
+        });
+
+        function pollForStatus(taskId) {
+            statusDiv.textContent = `Job started! Processing... (This can take a minute)`;
+            const interval = setInterval(async () => {
+                try {
+                    const statusResponse = await fetch(`/task-status/${taskId}`);
+                    if (!statusResponse.ok) return;
+
+                    const data = await statusResponse.json();
+                    
+                    if (data.status === 'SUCCESS') {
+                        clearInterval(interval);
+                        statusDiv.textContent = 'Job complete!';
+                        displayResult(data.result);
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = '🚀 Create My Instagram Ad';
+                    } else if (data.status === 'FAILURE') {
+                        clearInterval(interval);
+                        statusDiv.textContent = `Job failed: ${data.error}`;
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = '🚀 Create My Instagram Ad';
+                    }
+                    // If PENDING, the loop continues and statusDiv is not updated
+                } catch (error) {
+                    clearInterval(interval);
+                    statusDiv.textContent = `Polling error: ${error.message}`;
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = '🚀 Create My Instagram Ad';
+                }
+            }, 5000); // Poll every 5 seconds
+        }
+
+        function displayResult(result) {
+            const filenames = result.filenames;
+            const user_id = result.user_id;
+
+            if (!filenames || filenames.length === 0) {
+                resultDiv.innerHTML = '<h3>Generation complete, but no images were returned.</h3>';
+                return;
+            }
+
+            let htmlContent = '<h3>Your Ad Images are Ready!</h3>';
+            
+            filenames.forEach(filename => {
+                const imageUrl = `/outputs/${user_id}/${filename}`;
+                
+                htmlContent += `
+                    <div class="image-container" style="margin-bottom: 20px;">
+                        <img src="${imageUrl}" alt="Generated Ad Image" style="max-width: 100%; border-radius: 8px; border: 1px solid #ddd;">
+                        <p><a href="${imageUrl}" download="${filename}">Download Image</a></p>
+                    </div>
+                `;
+            });
+
+            resultDiv.innerHTML = htmlContent;
+        }
+        
+    </script>
+</body>
+</html>
